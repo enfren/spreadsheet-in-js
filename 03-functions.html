@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Spreadsheet in JS — Stage 3: Functions</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 8px; }
+    table { border-collapse: collapse; }
+    td, th { border: 1px solid #ccc; width: 80px; height: 22px; padding: 2px 4px; font-size: 13px; }
+    th { background: #f0f0f0; text-align: center; font-size: 12px; min-width: 30px; }
+    td:focus { outline: 2px solid #4285f4; outline-offset: -2px; }
+    td.negative { color: #d32f2f; }
+    .hint { font-size: 11px; color: #666; margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <input id="formula-bar" style="width:100%;margin:4px 0" />
+  <p class="hint">Try: =SUM(A1:A5) · =AVERAGE(A1:A5) · =MIN(A1:A5) · =MAX(A1:A5) · =COUNT(A1:A5)</p>
+  <table id="grid"></table>
+
+  <script>
+    // STAGE 3: Functions
+    // New in this file: SUM, AVERAGE, MIN, MAX, COUNT, range expansion (A1:A5)
+    // Everything from stages 1–2 is already here.   
+    const COLS = 10, ROWS = 30;
+    const table = document.getElementById('grid');
+    const bar = document.getElementById('formula-bar');
+    let activeCell = null;
+    const data = {};
+
+    // Build grid
+    let html = '<tr><th></th>';
+    for (let c = 0; c < COLS; c++) html += `<th>${String.fromCharCode(65+c)}</th>`;
+    html += '</tr>';
+    for (let r = 1; r <= ROWS; r++) {
+      html += `<tr><th>${r}</th>`;
+      for (let c = 0; c < COLS; c++)
+        html += `<td contenteditable data-ref="${String.fromCharCode(65+c)}${r}"></td>`;
+      html += '</tr>';
+    }
+    table.innerHTML = html;
+
+    function getRaw(ref) { return data[ref] || ''; }
+
+    function numVal(ref) {
+      const v = getRaw(ref);
+      if (v === '') return 0;
+      const n = parseFloat(v);
+      return isNaN(n) ? NaN : n;
+    }
+
+    function expandRange(rangeStr) {
+      const m = rangeStr.match(/^([A-Z])(\d+):([A-Z])(\d+)$/);
+      if (!m) return [rangeStr];
+      const [, c1, r1, c2, r2] = m;
+      const refs = [];
+      for (let r = +r1; r <= +r2; r++)
+        for (let c = c1.charCodeAt(0); c <= c2.charCodeAt(0); c++)
+          refs.push(String.fromCharCode(c) + r);
+      return refs;
+    }
+
+    function splitArgs(str) {
+      const parts = [];
+      let depth = 0, cur = '', inQuote = false;
+      for (const ch of str) {
+        if (ch === '"') inQuote = !inQuote;
+        if (!inQuote && ch === '(') depth++;
+        if (!inQuote && ch === ')') depth--;
+        if (ch === ',' && depth === 0 && !inQuote) { parts.push(cur.trim()); cur = ''; }
+        else cur += ch;
+      }
+      if (cur.trim()) parts.push(cur.trim());
+      return parts;
+    }
+
+    function resolveRefs(expr) {
+      return expr.replace(/[A-Z]\d+/g, ref => {
+        const v = getRaw(ref);
+        if (v === '') return '0';
+        const n = parseFloat(v);
+        return isNaN(n) ? `"${v}"` : String(n);
+      });
+    }
+
+    function evaluate(expr) {
+      // Handle functions
+      let prev;
+      do {
+        prev = expr;
+        expr = expr.replace(/([A-Z]+)\(([^)]*)\)/g, (match, name, args) => {
+          switch (name) {
+            case 'SUM':
+            case 'AVERAGE':
+            case 'MIN':
+            case 'MAX':
+            case 'COUNT': {
+              let refs = [];
+              for (const a of splitArgs(args)) {
+                const t = a.trim();
+                if (t.includes(':')) refs.push(...expandRange(t));
+                else if (/^[A-Z]\d+$/.test(t)) refs.push(t);
+              }
+              const nums = refs.map(numVal);
+              switch (name) {
+                case 'SUM':     return String(nums.reduce((s,v) => s + (isNaN(v)?0:v), 0));
+                case 'AVERAGE': { const f = nums.filter(v => !isNaN(v)); return f.length ? String(f.reduce((a,b)=>a+b,0)/f.length) : '0'; }
+                case 'MIN':     return String(Math.min(...nums));
+                case 'MAX':     return String(Math.max(...nums));
+                case 'COUNT':   return String(refs.filter(r => getRaw(r) !== '').length);
+              }
+              break;
+            }
+            default: return match;
+          }
+        });
+      } while (expr !== prev);
+
+      expr = resolveRefs(expr);
+      if (/["'][^"']*["']\s*[+\-*/]/.test(expr) || /[+\-*/]\s*["'][^"']*["']/.test(expr))
+        return '#ERR';
+      try {
+        const result = eval(expr);
+        return (result === undefined || result === null) ? '' : String(result);
+      } catch { return '#ERR'; }
+    }
+
+    function getDisplay(ref) {
+      const raw = getRaw(ref);
+      if (!raw.startsWith('=')) return raw;
+      return evaluate(raw.slice(1));
+    }
+
+    function recalcAll() {
+      for (let r = 1; r <= ROWS; r++)
+        for (let c = 0; c < COLS; c++) {
+          const ref = String.fromCharCode(65+c) + r;
+          const el = table.querySelector(`[data-ref="${ref}"]`);
+          const display = getDisplay(ref);
+          el.textContent = display;
+          el.classList.toggle('negative', parseFloat(display) < 0);
+        }
+    }
+
+    table.addEventListener('input', e => {
+      if (e.target.tagName !== 'TD') return;
+      data[e.target.dataset.ref] = e.target.textContent;
+    });
+
+    table.addEventListener('focusout', e => {
+      if (e.target.tagName !== 'TD') return;
+      recalcAll();
+    });
+
+    table.addEventListener('keydown', e => {
+      if (e.target.tagName !== 'TD') return;
+      const ref = e.target.dataset.ref;
+      const col = ref.charCodeAt(0) - 65;
+      const row = parseInt(ref.slice(1));
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        data[ref] = e.target.textContent;
+        recalcAll();
+        const nextRow = Math.min(row + 1, ROWS);
+        const nextEl = table.querySelector(`[data-ref="${String.fromCharCode(65+col)}${nextRow}"]`);
+        if (nextEl) nextEl.focus();
+      }
+    });
+
+    table.addEventListener('focusin', e => {
+      if (e.target.tagName !== 'TD') return;
+      activeCell = e.target;
+      bar.value = getRaw(e.target.dataset.ref);
+    });
+
+    bar.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && activeCell) {
+        const ref = activeCell.dataset.ref;
+        data[ref] = bar.value;
+        activeCell.textContent = bar.value;
+        recalcAll();
+        activeCell.blur();
+      }
+    });
+  </script>
+</body>
+</html>   

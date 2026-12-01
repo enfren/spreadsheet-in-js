@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Spreadsheet in JS — Stage 1: Grid</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 8px; }
+    table { border-collapse: collapse; }
+    td, th { border: 1px solid #ccc; width: 80px; height: 22px; padding: 2px 4px; font-size: 13px; }
+    th { background: #f0f0f0; text-align: center; font-size: 12px; min-width: 30px; }
+    td:focus { outline: 2px solid #4285f4; outline-offset: -2px; }
+    .hint { font-size: 11px; color: #666; margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <input id="formula-bar" style="width:100%;margin:4px 0" />
+  <p class="hint">Click a cell and type. Press Enter to move down.</p>
+  <table id="grid"></table>
+
+  <script>
+    // STAGE 1: Grid
+    // New in this file: contenteditable cells, formula bar sync, Enter-to-move-down
+    // No formulas yet — just a grid you can type into.   
+    const COLS = 10, ROWS = 30;
+    const table = document.getElementById('grid');
+    const bar = document.getElementById('formula-bar');
+    let activeCell = null;
+
+    // Build grid
+    let html = '<tr><th></th>';
+    for (let c = 0; c < COLS; c++) html += `<th>${String.fromCharCode(65+c)}</th>`;
+    html += '</tr>';
+    for (let r = 1; r <= ROWS; r++) {
+      html += `<tr><th>${r}</th>`;
+      for (let c = 0; c < COLS; c++)
+        html += `<td contenteditable data-ref="${String.fromCharCode(65+c)}${r}"></td>`;
+      html += '</tr>';
+    }
+    table.innerHTML = html;
+
+    // Formula bar sync
+    table.addEventListener('focusin', e => {
+      if (e.target.tagName !== 'TD') return;
+      activeCell = e.target;
+      bar.value = e.target.textContent;
+    });
+
+    // Enter to move down
+    table.addEventListener('keydown', e => {
+      if (e.target.tagName !== 'TD') return;
+      const ref = e.target.dataset.ref;
+      const col = ref.charCodeAt(0) - 65;
+      const row = parseInt(ref.slice(1));
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const nextRow = Math.min(row + 1, ROWS);
+        const nextEl = table.querySelector(`[data-ref="${String.fromCharCode(65+col)}${nextRow}"]`);
+        if (nextEl) nextEl.focus();
+      }
+    });
+
+    // Formula bar → cell
+    bar.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && activeCell) {
+        activeCell.textContent = bar.value;
+        activeCell.blur();
+      }
+    });
+  </script>
+</body>
+</html>   

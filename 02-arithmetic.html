@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Spreadsheet in JS — Stage 2: Arithmetic</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 8px; }
+    table { border-collapse: collapse; }
+    td, th { border: 1px solid #ccc; width: 80px; height: 22px; padding: 2px 4px; font-size: 13px; }
+    th { background: #f0f0f0; text-align: center; font-size: 12px; min-width: 30px; }
+    td:focus { outline: 2px solid #4285f4; outline-offset: -2px; }
+    td.negative { color: #d32f2f; }
+    .hint { font-size: 11px; color: #666; margin: 4px 0; }
+  </style>
+</head>
+<body>
+  <input id="formula-bar" style="width:100%;margin:4px 0" />
+  <p class="hint">Type =A1+B2 in a cell to add two cells. Press Enter or click away to calculate.</p>
+  <table id="grid"></table>
+
+  <script>
+    // STAGE 2: Arithmetic
+    // New in this file: data store object, =A1+B2 style formulas, recalc on blur
+    // Everything from stage 1 (grid, formula bar, Enter-to-move) is already here.   
+    const COLS = 10, ROWS = 30;
+    const table = document.getElementById('grid');
+    const bar = document.getElementById('formula-bar');
+    let activeCell = null;
+    const data = {};
+
+    // Build grid
+    let html = '<tr><th></th>';
+    for (let c = 0; c < COLS; c++) html += `<th>${String.fromCharCode(65+c)}</th>`;
+    html += '</tr>';
+    for (let r = 1; r <= ROWS; r++) {
+      html += `<tr><th>${r}</th>`;
+      for (let c = 0; c < COLS; c++)
+        html += `<td contenteditable data-ref="${String.fromCharCode(65+c)}${r}"></td>`;
+      html += '</tr>';
+    }
+    table.innerHTML = html;
+
+    function getRaw(ref) { return data[ref] || ''; }
+
+    function numVal(ref) {
+      const v = getRaw(ref);
+      if (v === '') return 0;
+      const n = parseFloat(v);
+      return isNaN(n) ? NaN : n;
+    }
+
+    // Resolve cell references to their values
+    function resolveRefs(expr) {
+      return expr.replace(/[A-Z]\d+/g, ref => {
+        const v = getRaw(ref);
+        if (v === '') return '0';
+        const n = parseFloat(v);
+        return isNaN(n) ? `"${v}"` : String(n);
+      });
+    }
+
+    // Evaluate formula (without leading =)
+    function evaluate(expr) {
+      expr = resolveRefs(expr);
+      if (/["'][^"']*["']\s*[+\-*/]/.test(expr) || /[+\-*/]\s*["'][^"']*["']/.test(expr))
+        return '#ERR';
+      try {
+        const result = eval(expr);
+        return (result === undefined || result === null) ? '' : String(result);
+      } catch { return '#ERR'; }
+    }
+
+    function getDisplay(ref) {
+      const raw = getRaw(ref);
+      if (!raw.startsWith('=')) return raw;
+      return evaluate(raw.slice(1));
+    }
+
+    function recalcAll() {
+      for (let r = 1; r <= ROWS; r++)
+        for (let c = 0; c < COLS; c++) {
+          const ref = String.fromCharCode(65+c) + r;
+          const el = table.querySelector(`[data-ref="${ref}"]`);
+          const display = getDisplay(ref);
+          el.textContent = display;
+          el.classList.toggle('negative', parseFloat(display) < 0);
+        }
+    }
+
+    // While typing: store raw, don't recalc
+    table.addEventListener('input', e => {
+      if (e.target.tagName !== 'TD') return;
+      data[e.target.dataset.ref] = e.target.textContent;
+    });
+
+    // On blur: recalculate
+    table.addEventListener('focusout', e => {
+      if (e.target.tagName !== 'TD') return;
+      recalcAll();
+    });
+
+    // Enter: commit and move down
+    table.addEventListener('keydown', e => {
+      if (e.target.tagName !== 'TD') return;
+      const ref = e.target.dataset.ref;
+      const col = ref.charCodeAt(0) - 65;
+      const row = parseInt(ref.slice(1));
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        data[ref] = e.target.textContent;
+        recalcAll();
+        const nextRow = Math.min(row + 1, ROWS);
+        const nextEl = table.querySelector(`[data-ref="${String.fromCharCode(65+col)}${nextRow}"]`);
+        if (nextEl) nextEl.focus();
+      }
+    });
+
+    // Formula bar
+    table.addEventListener('focusin', e => {
+      if (e.target.tagName !== 'TD') return;
+      activeCell = e.target;
+      bar.value = getRaw(e.target.dataset.ref);
+    });
+
+    bar.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && activeCell) {
+        const ref = activeCell.dataset.ref;
+        data[ref] = bar.value;
+        activeCell.textContent = bar.value;
+        recalcAll();
+        activeCell.blur();
+      }
+    });
+  </script>
+</body>
+</html>   
