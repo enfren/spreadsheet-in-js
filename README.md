@@ -2,6 +2,8 @@
 
 A step-by-step tutorial building a working spreadsheet from scratch in a single HTML file — no libraries, no build step, no server.
 
+**[Live Demo →](https://enfren.github.io/spreadsheet-in-js/)**
+
 ## Stages
 
 | File | Adds |
